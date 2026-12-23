@@ -1,0 +1,1867 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Photo MPS | 8-Bit Retro Arcade</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Google Fonts: Retro Pixel & Thai -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Charm:wght@400;700&family=Inter:wght@400;500;600;700&family=Itim&family=JetBrains+Mono:wght@500;700&family=K2D:wght@400;600;700&family=Kanit:wght@400;600;700&family=Mali:wght@400;600;700&family=Mitr:wght@400;600&family=Pattaya&family=Press+Start+2P&family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@400;600;700&family=Sriracha&family=VT323&display=swap" rel="stylesheet">
+    <!-- MediaPipe Hands for Hand Gesture Shutter -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            --arcade-navy: #1a1c23;
+            --arcade-blue: #5b6ee1;
+            --arcade-yellow: #fbf236;
+            --arcade-red: #ac3232;
+            --arcade-black: #000000;
+            --arcade-panel: #252836;
+        }
+        body {
+            font-family: 'JetBrains Mono', 'VT323', 'Prompt', monospace;
+            background-color: var(--arcade-navy);
+            color: #ffffff;
+            overflow: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            image-rendering: pixelated;
+        }
+        .font-pixel {
+            font-family: 'Press Start 2P', 'VT323', 'Prompt', monospace;
+            letter-spacing: 0.5px;
+        }
+        /* Chunky Pixel Borders & Hard Shadows */
+        .pixel-box {
+            border: 4px solid var(--arcade-black);
+            box-shadow: 4px 4px 0px var(--arcade-black);
+            border-radius: 0px !important;
+        }
+        .pixel-box-sm {
+            border: 3px solid var(--arcade-black);
+            box-shadow: 3px 3px 0px var(--arcade-black);
+            border-radius: 0px !important;
+        }
+        .pixel-btn {
+            border: 3px solid var(--arcade-black);
+            box-shadow: 4px 4px 0px var(--arcade-black);
+            border-radius: 0px !important;
+            transition: transform 0.08s ease, box-shadow 0.08s ease;
+        }
+        .pixel-btn:active {
+            transform: translate(3px, 3px);
+            box-shadow: 1px 1px 0px var(--arcade-black);
+        }
+        .pixel-input {
+            border: 3px solid var(--arcade-black);
+            background-color: #111319;
+            color: #fbf236;
+            box-shadow: inset 3px 3px 0px #000000;
+            border-radius: 0px !important;
+        }
+        .pixel-input:focus {
+            outline: none;
+            border-color: var(--arcade-yellow);
+        }
+        /* Hide scrollbars while keeping scrollability */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Subtle CRT scanline overlay on camera preview */
+        .crt-overlay {
+            background: repeating-linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0) 0px,
+                rgba(0, 0, 0, 0) 2px,
+                rgba(0, 0, 0, 0.14) 3px,
+                rgba(0, 0, 0, 0.14) 4px
+            );
+        }
+        /* Shutter flash animation */
+        @keyframes flashAnim {
+            0% { opacity: 0.95; }
+            100% { opacity: 0; }
+        }
+        .flash-active {
+            animation: flashAnim 0.35s steps(4, end) forwards;
+        }
+        /* Countdown pop animation */
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            50% { transform: scale(1.15); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .countdown-pop {
+            animation: popIn 0.35s steps(4, end);
+        }
+        /* Custom chunky pixel range slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: #000000;
+            border: 2px solid #5b6ee1;
+            height: 12px;
+            border-radius: 0px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 20px;
+            border-radius: 0px;
+            background: #fbf236;
+            border: 3px solid #000000;
+            cursor: pointer;
+            box-shadow: 2px 2px 0px #000000;
+        }
+        /* Force sharp square corners for arcade UI */
+        #cameraApp *, #photoModal *, #boothModal *, #collageModal * {
+            border-radius: 0px;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col bg-[#1a1c23] text-white overflow-hidden">
+
+    <!-- Flash Overlay -->
+    <div id="flashOverlay" class="pointer-events-none fixed inset-0 bg-[#fbf236] opacity-0 z-[100]"></div>
+
+    <!-- Toast Notification (Arcade HUD Banner) -->
+    <div id="toast" class="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 bg-[#1a1c23] border-4 border-black shadow-[4px_4px_0px_#000] text-xs font-bold text-[#fbf236] opacity-0 transition-opacity duration-200 whitespace-nowrap max-w-[90vw] truncate">
+        <span id="toastText">แจ้งเตือน</span>
+    </div>
+
+    <!-- Countdown Overlay -->
+    <div id="countdownOverlay" class="hidden fixed inset-0 z-[90] flex flex-col items-center justify-center bg-black/45 pointer-events-none">
+        <div id="countdownNumber" class="font-pixel text-7xl sm:text-8xl font-bold text-[#fbf236] drop-shadow-[6px_6px_0px_#ac3232]">3</div>
+        <div id="countdownSub" class="mt-4 text-xs px-4 py-2 bg-[#1a1c23] border-3 border-black shadow-[4px_4px_0px_#000] text-[#fbf236] hidden">เตรียมตัวช็อตที่ 1/4</div>
+    </div>
+
+    <!-- ================= MAIN CAMERA VIEW ================= -->
+    <div id="cameraApp" class="relative flex-1 flex flex-col w-full h-full overflow-hidden">
+
+        <!-- Top Game HUD Bar -->
+        <header class="relative z-30 flex items-center justify-between px-3 sm:px-4 py-2.5 bg-[#252836] border-b-4 border-black shadow-[0_4px_0_#000]">
+            <div class="flex items-center gap-2.5">
+                <div class="px-2 py-1 bg-black border-3 border-[#5b6ee1] shadow-[3px_3px_0_#000] flex items-center justify-center">
+                    <svg viewBox="0 0 260 110" class="h-7 w-auto" xmlns="http://www.w3.org/2000/svg" aria-label="MPS FILM Logo">
+                        <!-- Top Row: MPS + REC -->
+                        <text x="4" y="48" font-family="Inter, Arial Black, sans-serif" font-weight="900" font-size="48" letter-spacing="-1">
+                            <tspan fill="#008a45">M</tspan><tspan fill="#fbf236">P</tspan><tspan fill="#ffffff">S</tspan>
+                        </text>
+                        <circle cx="145" cy="31" r="20" fill="#ac3232"/>
+                        <text x="145" y="36" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-weight="800" font-size="14" fill="#ffffff">REC</text>
+                        <!-- Bottom Row: FILM + >> -->
+                        <text x="4" y="100" font-family="Inter, Arial Black, sans-serif" font-weight="900" font-size="48" fill="#ffffff" letter-spacing="1">FILM</text>
+                        <polyline points="150,62 178,82 150,102" fill="none" stroke="#fbf236" stroke-width="11" stroke-linecap="square" stroke-linejoin="miter"/>
+                        <polyline points="182,62 210,82 182,102" fill="none" stroke="#008a45" stroke-width="11" stroke-linecap="square" stroke-linejoin="miter"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="font-pixel text-[11px] sm:text-xs text-[#fbf236] leading-tight drop-shadow-[2px_2px_0_#000]">PHOTO MPS</h1>
+                    <p class="text-[10px] text-[#5b6ee1] font-bold leading-tight">★ 8-BIT CAM HUD ★</p>
+                </div>
+            </div>
+
+            <!-- Right HUD Controls -->
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <span id="galleryCounterBadge" class="font-pixel text-[10px] px-2.5 py-1.5 bg-[#ac3232] border-3 border-black shadow-[3px_3px_0_#000] text-[#fbf236]">
+                    0/10
+                </span>
+                <button id="btnHandGesture" class="pixel-btn w-9 h-9 bg-[#5b6ee1] hover:bg-[#6e80f0] flex items-center justify-center text-xs text-white" title="เปิด/ปิด ถ่ายรูปด้วยท่าทางมือ (ชู 2 นิ้ว / แบมือ)">
+                    <i class="fa-solid fa-hand"></i>
+                </button>
+                <button id="btnTimer" class="pixel-btn w-9 h-9 bg-[#1a1c23] hover:bg-[#2f3344] flex items-center justify-center text-[10px] font-bold text-[#fbf236]" title="ตั้งเวลาถ่าย">
+                    <i class="fa-regular fa-clock"></i>
+                </button>
+                <button id="btnMirror" class="pixel-btn w-9 h-9 bg-[#fbf236] text-black flex items-center justify-center text-xs font-bold" title="กลับด้านกล้อง">
+                    <i class="fa-solid fa-left-right"></i>
+                </button>
+                <button id="btnSwitchCamera" class="pixel-btn w-9 h-9 bg-[#5b6ee1] hover:bg-[#6e80f0] flex items-center justify-center text-xs text-white" title="สลับกล้องหน้า/หลัง">
+                    <i class="fa-solid fa-camera-rotate"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Camera Preview Area -->
+        <main class="relative flex-1 w-full overflow-hidden bg-black flex items-center justify-center p-2 sm:p-3">
+            <div class="relative w-full h-full border-4 border-[#5b6ee1] shadow-[0_0_0_4px_#000] overflow-hidden bg-black flex items-center justify-center">
+                <!-- Live Video -->
+                <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover scale-x-[-1] transition-transform duration-300"></video>
+                <!-- Static Image Fallback (when uploaded) -->
+                <img id="uploadedPreviewImg" class="hidden w-full h-full object-cover" alt="Uploaded preview">
+                <!-- Subtle CRT scanlines -->
+                <div class="pointer-events-none absolute inset-0 crt-overlay z-10"></div>
+
+                <!-- Arcade Corner Brackets -->
+                <div class="pointer-events-none absolute top-2 left-2 w-5 h-5 border-t-4 border-l-4 border-[#fbf236] z-20"></div>
+                <div class="pointer-events-none absolute top-2 right-2 w-5 h-5 border-t-4 border-r-4 border-[#fbf236] z-20"></div>
+                <div class="pointer-events-none absolute bottom-2 left-2 w-5 h-5 border-b-4 border-l-4 border-[#fbf236] z-20"></div>
+                <div class="pointer-events-none absolute bottom-2 right-2 w-5 h-5 border-b-4 border-r-4 border-[#fbf236] z-20"></div>
+
+                <!-- Multi-Frame Progress Indicator -->
+                <div id="multiFrameIndicator" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 bg-[#1a1c23] border-3 border-black shadow-[4px_4px_0_#000] text-xs font-bold text-[#fbf236] flex items-center gap-2">
+                    <i class="fa-solid fa-table-cells text-[#ac3232]"></i>
+                    <span id="multiFrameStatusText">โหมดสติกเกอร์หลายเฟรม (1x4)</span>
+                </div>
+
+                <!-- Hand Gesture Active Badge -->
+                <div id="handGestureBadge" class="hidden absolute top-14 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1 bg-[#1a1c23] border-3 border-[#fbf236] shadow-[3px_3px_0_#000] text-[11px] font-bold text-[#fbf236] flex items-center gap-1.5">
+                    <i class="fa-solid fa-hand-peace text-[#ac3232]"></i>
+                    <span id="handGestureStatusText">ชู 2 นิ้ว ✌️ หรือ แบมือ ✋ เพื่อถ่ายรูป</span>
+                </div>
+
+                <!-- Camera Error / Fallback UI -->
+                <div id="cameraError" class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center p-6 text-center bg-[#1a1c23]/95">
+                    <div class="w-16 h-16 bg-[#ac3232] border-4 border-black shadow-[4px_4px_0_#000] flex items-center justify-center mb-4">
+                        <i class="fa-solid fa-video-slash text-2xl text-[#fbf236]"></i>
+                    </div>
+                    <h2 class="font-pixel text-sm text-[#fbf236] mb-2">NO SIGNAL!</h2>
+                    <p id="cameraErrorMsg" class="text-xs text-zinc-200 max-w-xs mb-5">กรุณาอนุญาตการใช้งานกล้อง หรืออัปโหลดรูปภาพจากเครื่องเพื่อแต่งฟิลเตอร์และสร้างคอลลาจได้เลย</p>
+                    <div class="flex flex-wrap items-center justify-center gap-3">
+                        <button id="btnRetryCamera" class="pixel-btn px-4 py-2.5 bg-[#5b6ee1] text-white text-xs font-bold">
+                            <i class="fa-solid fa-rotate-right mr-1.5"></i>RETRY CAM
+                        </button>
+                        <label class="pixel-btn px-4 py-2.5 bg-[#fbf236] text-black text-xs font-bold cursor-pointer">
+                            <i class="fa-solid fa-image mr-1.5"></i>UPLOAD IMG
+                            <input id="inputUploadFallback" type="file" accept="image/*" class="hidden">
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Adjustment Panel (Hidden by default) -->
+                <div id="adjustPanel" class="hidden absolute bottom-3 left-3 right-3 z-30 p-4 bg-[#252836] border-4 border-black shadow-[6px_6px_0_#000]">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="font-pixel text-[10px] text-[#fbf236]"><i class="fa-solid fa-sliders mr-1.5"></i>STATS / ADJUST</span>
+                        <button id="btnResetAdjust" class="pixel-btn px-2 py-1 bg-[#ac3232] text-white text-[10px] font-bold">RESET</button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-bold">
+                        <label class="flex items-center gap-2">
+                            <span class="w-20 text-[#fbf236]">ความสว่าง</span>
+                            <input id="adjBrightness" type="range" min="50" max="150" value="100" class="flex-1">
+                            <span id="valBrightness" class="w-9 text-right text-white">100</span>
+                        </label>
+                        <label class="flex items-center gap-2">
+                            <span class="w-20 text-[#fbf236]">คอนทราสต์</span>
+                            <input id="adjContrast" type="range" min="50" max="150" value="100" class="flex-1">
+                            <span id="valContrast" class="w-9 text-right text-white">100</span>
+                        </label>
+                        <label class="flex items-center gap-2">
+                            <span class="w-20 text-[#fbf236]">ความสด</span>
+                            <input id="adjSaturate" type="range" min="0" max="200" value="100" class="flex-1">
+                            <span id="valSaturate" class="w-9 text-right text-white">100</span>
+                        </label>
+                        <label class="flex items-center gap-2">
+                            <span class="w-20 text-[#fbf236]">ขอบมืด</span>
+                            <input id="adjVignette" type="range" min="0" max="80" value="0" class="flex-1">
+                            <span id="valVignette" class="w-9 text-right text-white">0</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Multi-frame Layout Selector Overlay -->
+                <div id="layoutSelector" class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-2 bg-[#1a1c23] border-4 border-black shadow-[4px_4px_0_#000]">
+                    <button data-layout="1x4" class="layout-btn pixel-btn px-3 py-1.5 bg-[#fbf236] text-black text-xs font-bold">1x4</button>
+                    <button data-layout="2x2" class="layout-btn pixel-btn px-3 py-1.5 bg-[#5b6ee1] text-white text-xs font-bold">2x2</button>
+                    <button data-layout="1x2" class="layout-btn pixel-btn px-3 py-1.5 bg-[#5b6ee1] text-white text-xs font-bold">1x2</button>
+                    <button data-layout="2x3" class="layout-btn pixel-btn px-3 py-1.5 bg-[#5b6ee1] text-white text-xs font-bold">2x3</button>
+                </div>
+            </div>
+        </main>
+
+        <!-- Bottom Arcade Control Deck -->
+        <section class="relative z-30 bg-[#252836] border-t-4 border-black px-3 sm:px-4 pt-3 pb-4 flex flex-col gap-3">
+            <!-- Mode Switcher -->
+            <div class="flex items-center justify-center gap-2 flex-wrap">
+                <button id="modeSingleBtn" class="pixel-btn px-3.5 py-1.5 text-xs font-bold bg-[#fbf236] text-black">
+                    <i class="fa-solid fa-camera mr-1"></i>ถ่ายเดี่ยว
+                </button>
+                <button id="modeMultiBtn" class="pixel-btn px-3.5 py-1.5 text-xs font-bold bg-[#5b6ee1] text-white">
+                    <i class="fa-solid fa-table-cells mr-1"></i>สติกเกอร์หลายเฟรม
+                </button>
+                <button id="modeCollageBtn" class="pixel-btn px-3.5 py-1.5 text-xs font-bold bg-[#ac3232] text-[#fbf236]">
+                    <i class="fa-solid fa-book-open mr-1"></i>Collage Book
+                </button>
+            </div>
+
+            <!-- Filters Strip -->
+            <div id="filterStrip" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+                <!-- Populated by JS -->
+            </div>
+
+            <!-- Shutter Row -->
+            <div class="flex items-center justify-between max-w-md mx-auto w-full px-2">
+                <!-- Gallery Thumbnail -->
+                <button id="btnGallery" class="pixel-btn relative w-12 h-12 bg-[#1a1c23] overflow-hidden flex items-center justify-center" title="ดูรูปที่ถ่ายไว้">
+                    <i id="galleryIcon" class="fa-regular fa-images text-[#fbf236] text-lg"></i>
+                    <img id="galleryThumb" class="hidden w-full h-full object-cover" alt="Latest photo">
+                </button>
+
+                <!-- Upload Photo -->
+                <label class="pixel-btn w-11 h-11 bg-[#5b6ee1] text-white flex items-center justify-center cursor-pointer" title="อัปโหลดรูปจากเครื่อง">
+                    <i class="fa-solid fa-upload text-sm"></i>
+                    <input id="inputUploadMain" type="file" accept="image/*" class="hidden">
+                </label>
+
+                <!-- Chunky Arcade Shutter Button -->
+                <button id="btnShutter" class="pixel-btn w-16 h-16 p-1 bg-[#fbf236] flex items-center justify-center" title="SHUTTER">
+                    <span class="w-full h-full bg-[#ac3232] border-4 border-black flex items-center justify-center font-pixel text-[9px] text-white">
+                        SNAP
+                    </span>
+                </button>
+
+                <!-- Adjust Button -->
+                <button id="btnAdjust" class="pixel-btn w-11 h-11 bg-[#5b6ee1] text-white flex items-center justify-center" title="ปรับแต่งแสงสี">
+                    <i class="fa-solid fa-sliders text-sm"></i>
+                </button>
+
+                <!-- Sound Toggle -->
+                <button id="btnSound" class="pixel-btn w-11 h-11 bg-[#1a1c23] text-[#fbf236] flex items-center justify-center" title="เสียงชัตเตอร์">
+                    <i class="fa-solid fa-volume-high text-sm"></i>
+                </button>
+            </div>
+        </section>
+    </div>
+
+    <!-- ================= SINGLE PHOTO PREVIEW MODAL ================= -->
+    <div id="photoModal" class="hidden fixed inset-0 z-50 bg-[#1a1c23] flex flex-col">
+        <!-- Header -->
+        <div class="flex items-center justify-between px-4 py-3 bg-[#252836] border-b-4 border-black shrink-0">
+            <button id="btnCloseModal" class="pixel-btn flex items-center gap-2 text-xs font-bold bg-[#5b6ee1] text-white px-3 py-1.5">
+                <i class="fa-solid fa-chevron-left"></i> กลับไปกล้อง
+            </button>
+            <span class="font-pixel text-[10px] px-2.5 py-1.5 bg-black border-2 border-[#fbf236] text-[#fbf236]">PNG</span>
+            <button id="btnDeletePhoto" class="pixel-btn bg-[#ac3232] text-white px-3 py-1.5 text-xs font-bold">
+                <i class="fa-regular fa-trash-can mr-1"></i>ลบรูป
+            </button>
+        </div>
+
+        <!-- Full-area Preview -->
+        <div class="flex-1 relative overflow-hidden bg-black flex items-center justify-center border-b-4 border-black">
+            <img id="modalPhotoImg" src="" alt="Preview" class="w-full h-full object-cover">
+        </div>
+
+        <!-- Thumbnail Strip -->
+        <div id="modalThumbStrip" class="flex items-center gap-2 px-4 py-2 bg-[#252836] border-b-4 border-black overflow-x-auto no-scrollbar shrink-0">
+            <!-- Populated by JS -->
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="px-4 py-3 bg-[#1a1c23] flex items-center gap-3 shrink-0">
+            <button id="btnDownloadPNG" class="pixel-btn flex-1 py-3 bg-[#fbf236] text-black text-xs sm:text-sm font-bold flex items-center justify-center gap-2">
+                <i class="fa-solid fa-download"></i> บันทึกเป็นไฟล์ PNG
+            </button>
+            <button id="btnOpenCollageFromPhoto" class="pixel-btn px-4 py-3 bg-[#5b6ee1] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2">
+                <i class="fa-solid fa-book-open"></i> Templates
+            </button>
+        </div>
+    </div>
+
+    <!-- ================= MULTI-FRAME STICKER STUDIO MODAL ================= -->
+    <div id="boothModal" class="hidden fixed inset-0 z-50 bg-[#1a1c23] flex flex-col">
+        <!-- Header -->
+        <div class="flex items-center justify-between px-4 py-3 bg-[#252836] border-b-4 border-black shrink-0">
+            <button id="btnCloseBooth" class="pixel-btn flex items-center gap-2 text-xs font-bold bg-[#5b6ee1] text-white px-3 py-1.5">
+                <i class="fa-solid fa-chevron-left"></i> กลับ
+            </button>
+            <span class="font-pixel text-[10px] sm:text-xs text-[#fbf236]"><i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>STICKER BOOTH</span>
+            <button id="btnRetakeAllBooth" class="pixel-btn bg-[#ac3232] text-white px-3 py-1.5 text-xs font-bold">
+                <i class="fa-solid fa-rotate-right mr-1"></i>ถ่ายใหม่
+            </button>
+        </div>
+
+        <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+            <!-- Canvas Preview -->
+            <div class="flex-1 flex items-center justify-center p-3 bg-[#111319] overflow-hidden">
+                <canvas id="boothCanvas" class="max-w-full max-h-full w-auto h-auto border-4 border-black shadow-[6px_6px_0_#000] object-contain"></canvas>
+            </div>
+
+            <!-- Controls Sidebar -->
+            <div class="w-full lg:w-80 bg-[#252836] border-t-4 lg:border-t-0 lg:border-l-4 border-black p-4 overflow-y-auto flex flex-col gap-4 shrink-0 max-h-[45vh] lg:max-h-full">
+                <!-- Background Color & Image -->
+                <div>
+                    <p class="text-xs font-bold text-[#fbf236] mb-2">พื้นหลังกรอบรูป</p>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button data-bg="#ffffff" class="booth-bg-btn pixel-box-sm w-7 h-7 bg-white"></button>
+                        <button data-bg="#18181b" class="booth-bg-btn pixel-box-sm w-7 h-7 bg-zinc-900"></button>
+                        <button data-bg="#fce7f3" class="booth-bg-btn pixel-box-sm w-7 h-7 bg-pink-100"></button>
+                        <button data-bg="#e0f2fe" class="booth-bg-btn pixel-box-sm w-7 h-7 bg-sky-100"></button>
+                        <button data-bg="#fef9c3" class="booth-bg-btn pixel-box-sm w-7 h-7 bg-yellow-100"></button>
+                        <input id="boothBgPicker" type="color" value="#ffffff" class="pixel-box-sm w-8 h-8 cursor-pointer bg-transparent" title="เลือกสีเอง">
+                        <label class="pixel-btn px-2.5 py-1.5 bg-[#5b6ee1] text-white text-[11px] font-bold cursor-pointer">
+                            <i class="fa-regular fa-image mr-1"></i>รูปพื้นหลัง
+                            <input id="boothBgUpload" type="file" accept="image/*" class="hidden">
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Custom Text -->
+                <div class="flex flex-col gap-2">
+                    <p class="text-xs font-bold text-[#fbf236]">ข้อความด้านล่าง (เครดิต)</p>
+                    <input id="boothTextInput" type="text" value="MPS Photo Story" class="pixel-input w-full px-3 py-2 text-xs">
+                    <div class="flex items-center gap-2">
+                        <select id="boothFontSelect" class="pixel-input px-2 py-1.5 text-[11px]">
+                            <option value="Prompt">Prompt (ทันสมัย)</option>
+                            <option value="Mali">Mali (ลายมือน่ารัก)</option>
+                            <option value="Itim">Itim (กลมโต)</option>
+                            <option value="Sriracha">Sriracha (พู่กัน)</option>
+                            <option value="Charm">Charm (ตัวเขียนสวย)</option>
+                            <option value="Pattaya">Pattaya (วินเทจ)</option>
+                            <option value="Kanit">Kanit (โมเดิร์น)</option>
+                            <option value="Mitr">Mitr (นุ่มนวล)</option>
+                            <option value="K2D">K2D (เรขาคณิต)</option>
+                            <option value="Sarabun">Sarabun (ทางการ)</option>
+                        </select>
+                        <input id="boothTextColor" type="color" value="#3f3f46" class="pixel-box-sm w-7 h-7 cursor-pointer bg-transparent" title="เลือกสีตัวหนังสือ">
+                        <input id="boothTextSize" type="range" min="16" max="42" value="26" class="flex-1">
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" data-color="#3f3f46" class="booth-text-color-btn pixel-box-sm w-6 h-6 bg-[#3f3f46]"></button>
+                        <button type="button" data-color="#ffffff" class="booth-text-color-btn pixel-box-sm w-6 h-6 bg-white"></button>
+                        <button type="button" data-color="#ec4899" class="booth-text-color-btn pixel-box-sm w-6 h-6 bg-[#ec4899]"></button>
+                        <button type="button" data-color="#ef4444" class="booth-text-color-btn pixel-box-sm w-6 h-6 bg-[#ef4444]"></button>
+                        <button type="button" data-color="#f59e0b" class="booth-text-color-btn pixel-box-sm w-6 h-6 bg-[#f59e0b]"></button>
+                        <button type="button" data-color="#10b981" class="booth-text-color-btn pixel-box-sm w-6 h-6 bg-[#10b981]"></button>
+                        <button type="button" data-color="#3b82f6" class="booth-text-color-btn pixel-box-sm w-6 h-6 bg-[#3b82f6]"></button>
+                        <button type="button" data-color="#8b5cf6" class="booth-text-color-btn pixel-box-sm w-6 h-6 bg-[#8b5cf6]"></button>
+                    </div>
+                </div>
+
+                <!-- Date Toggle -->
+                <label class="flex items-center justify-between text-xs font-bold text-white cursor-pointer">
+                    <span><i class="fa-regular fa-calendar mr-1.5 text-[#fbf236]"></i>แสดงวันที่มุมขวาบน</span>
+                    <input id="boothDateToggle" type="checkbox" checked class="w-4 h-4 accent-[#fbf236]">
+                </label>
+
+                <button id="btnDownloadBooth" class="pixel-btn w-full py-3 bg-[#fbf236] text-black text-sm font-bold flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-download"></i> บันทึกสติกเกอร์ (PNG)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= COLLAGE BOOK MAKER MODAL ================= -->
+    <div id="collageModal" class="hidden fixed inset-0 z-50 bg-[#1a1c23] flex flex-col">
+        <!-- Header -->
+        <div class="flex items-center justify-between px-4 py-3 bg-[#252836] border-b-4 border-black shrink-0">
+            <button id="btnCloseCollage" class="pixel-btn flex items-center gap-2 text-xs font-bold bg-[#5b6ee1] text-white px-3 py-1.5">
+                <i class="fa-solid fa-chevron-left"></i> กลับไปกล้อง
+            </button>
+            <span class="font-pixel text-[10px] sm:text-xs text-[#fbf236]"><i class="fa-solid fa-book-open mr-1.5"></i>COLLAGE BOOK</span>
+            <div class="flex items-center gap-2">
+                <button id="btnClearCollage" class="pixel-btn bg-[#ac3232] text-white px-2.5 py-1.5 text-xs font-bold">
+                    <i class="fa-solid fa-rotate-right mr-1"></i>ล้างรูป
+                </button>
+                <button id="btnDownloadCollageTop" class="pixel-btn px-3 py-1.5 bg-[#fbf236] text-black text-xs font-bold flex items-center gap-1.5">
+                    <i class="fa-solid fa-download"></i> บันทึก
+                </button>
+            </div>
+        </div>
+
+        <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+            <!-- Canvas Preview -->
+            <div class="flex-1 flex items-center justify-center p-3 bg-[#111319] overflow-hidden">
+                <canvas id="collageCanvas" class="max-w-full max-h-full w-auto h-auto border-4 border-black shadow-[6px_6px_0_#000] object-contain cursor-pointer"></canvas>
+            </div>
+
+            <!-- Controls Sidebar -->
+            <div class="w-full lg:w-96 bg-[#252836] border-t-4 lg:border-t-0 lg:border-l-4 border-black p-4 overflow-y-auto flex flex-col gap-4 shrink-0 max-h-[48vh] lg:max-h-full">
+                <!-- Templates -->
+                <div>
+                    <p class="text-xs font-bold text-[#fbf236] mb-2">เลือกสไตล์เทมเพลต</p>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                        <button data-tpl="film4" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#fbf236] text-black font-bold">ฟิล์ม 4 ช่อง</button>
+                        <button data-tpl="calendar" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">การ์ดปฏิทิน</button>
+                        <button data-tpl="magazine" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">นิตยสาร POSY</button>
+                        <button data-tpl="polaroidBig" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">โพลารอยด์ใหญ่</button>
+                        <button data-tpl="polaroid3" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">โพลารอยด์ 3</button>
+                        <button data-tpl="grid4" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">ตาราง 4 ช่อง</button>
+                        <button data-tpl="strip3" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">แถบเทป 3 ช่อง</button>
+                        <button data-tpl="strip4" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">แถบเทป 4 ช่อง</button>
+                        <button data-tpl="polaroidTape" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">โพลารอยด์เทป</button>
+                        <button data-tpl="mix5" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">1 ใหญ่ + 4 เล็ก</button>
+                        <button data-tpl="ticket" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">ตั๋วหนัง</button>
+                        <button data-tpl="bowPearl3" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">โบว์ไข่มุก 3</button>
+                        <button data-tpl="receipt" class="collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold">ใบเสร็จ</button>
+                    </div>
+                </div>
+
+                <!-- Paper Orientation & Margin -->
+                <div class="flex flex-col gap-2">
+                    <p class="text-xs font-bold text-[#fbf236]">แนวกระดาษและขอบกระดาษ</p>
+                    <div class="flex items-center gap-2">
+                        <button id="btnOrientPortrait" type="button" class="pixel-btn flex-1 py-1.5 bg-[#fbf236] text-black text-[11px] font-bold">
+                            <i class="fa-solid fa-mobile-screen mr-1"></i>แนวตั้ง
+                        </button>
+                        <button id="btnOrientLandscape" type="button" class="pixel-btn flex-1 py-1.5 bg-[#5b6ee1] text-white text-[11px] font-bold">
+                            <i class="fa-solid fa-panorama mr-1"></i>แนวนอน
+                        </button>
+                    </div>
+                    <label class="flex items-center gap-2 text-[11px] font-bold text-white">
+                        <span class="w-20">ขอบกระดาษ</span>
+                        <input id="collageMarginRange" type="range" min="0" max="120" value="0" class="flex-1">
+                        <span id="valCollageMargin" class="w-9 text-right text-[#fbf236]">0px</span>
+                    </label>
+                </div>
+
+                <!-- Slot Picker -->
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <p class="text-xs font-bold text-[#fbf236]">เลือกรูปใส่ช่องที่ <span id="activeSlotLabel" class="text-white">1</span></p>
+                        <div class="flex items-center gap-1.5">
+                            <button id="btnCaptureToSlot" class="pixel-btn px-2.5 py-1 bg-[#ac3232] text-[#fbf236] text-[11px] font-bold cursor-pointer">
+                                <i class="fa-solid fa-camera mr-1"></i>ถ่ายลงช่องนี้
+                            </button>
+                            <label class="pixel-btn px-2.5 py-1 bg-[#5b6ee1] text-white text-[11px] font-bold cursor-pointer">
+                                <i class="fa-solid fa-upload mr-1"></i>อัปโหลด
+                                <input id="collageSlotUpload" type="file" accept="image/*" class="hidden">
+                            </label>
+                        </div>
+                    </div>
+                    <div id="collageSlotButtons" class="flex flex-wrap gap-1.5 mb-2">
+                        <!-- Populated by JS -->
+                    </div>
+                    <div id="collageGalleryPicker" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 min-h-[54px]">
+                        <span class="text-[11px] text-zinc-400">ยังไม่มีรูปที่ถ่ายไว้ — กดอัปโหลดหรือกลับไปถ่ายรูปได้เลย</span>
+                    </div>
+                </div>
+
+                <!-- Title & Special Characters -->
+                <div class="flex flex-col gap-2">
+                    <p class="text-xs font-bold text-[#fbf236]">หัวข้อสมุดคอลลาจ</p>
+                    <input id="collageTitleInput" type="text" value="My Cute Story ♡" class="pixel-input w-full px-3 py-2 text-xs">
+                    <!-- Special Symbols -->
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" class="sym-btn pixel-btn px-2 py-1 bg-[#1a1c23] text-[#fbf236] text-xs">♡</button>
+                        <button type="button" class="sym-btn pixel-btn px-2 py-1 bg-[#1a1c23] text-[#fbf236] text-xs">★</button>
+                        <button type="button" class="sym-btn pixel-btn px-2 py-1 bg-[#1a1c23] text-[#fbf236] text-xs">✿</button>
+                        <button type="button" class="sym-btn pixel-btn px-2 py-1 bg-[#1a1c23] text-[#fbf236] text-xs">✧</button>
+                        <button type="button" class="sym-btn pixel-btn px-2 py-1 bg-[#1a1c23] text-[#fbf236] text-xs">♪</button>
+                        <button type="button" class="sym-btn pixel-btn px-2 py-1 bg-[#1a1c23] text-[#fbf236] text-xs">🎀</button>
+                        <button type="button" class="sym-btn pixel-btn px-2 py-1 bg-[#1a1c23] text-[#fbf236] text-xs">✨</button>
+                        <button type="button" class="sym-btn pixel-btn px-2 py-1 bg-[#1a1c23] text-[#fbf236] text-xs">☁</button>
+                        <button type="button" class="sym-btn pixel-btn px-2 py-1 bg-[#1a1c23] text-[#fbf236] text-xs">🦋</button>
+                        <button type="button" class="sym-btn pixel-btn px-2 py-1 bg-[#1a1c23] text-[#fbf236] text-xs">˚₊·</button>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <select id="collageFontSelect" class="pixel-input px-2 py-1.5 text-[11px]">
+                            <option value="Prompt">Prompt (ทันสมัย)</option>
+                            <option value="Mali">Mali (ลายมือน่ารัก)</option>
+                            <option value="Itim">Itim (กลมโต)</option>
+                            <option value="Sriracha">Sriracha (พู่กัน)</option>
+                            <option value="Charm">Charm (ตัวเขียนสวย)</option>
+                            <option value="Pattaya">Pattaya (วินเทจ)</option>
+                            <option value="Kanit">Kanit (โมเดิร์น)</option>
+                            <option value="Mitr">Mitr (นุ่มนวล)</option>
+                            <option value="K2D">K2D (เรขาคณิต)</option>
+                            <option value="Sarabun">Sarabun (ทางการ)</option>
+                        </select>
+                        <input id="collageTitleColor" type="color" value="#3f3f46" class="pixel-box-sm w-7 h-7 cursor-pointer bg-transparent" title="เลือกสีตัวหนังสือ">
+                        <input id="collageTitleSize" type="range" min="28" max="64" value="44" class="flex-1">
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" data-color="#3f3f46" class="collage-text-color-btn pixel-box-sm w-6 h-6 bg-[#3f3f46]"></button>
+                        <button type="button" data-color="#ffffff" class="collage-text-color-btn pixel-box-sm w-6 h-6 bg-white"></button>
+                        <button type="button" data-color="#ec4899" class="collage-text-color-btn pixel-box-sm w-6 h-6 bg-[#ec4899]"></button>
+                        <button type="button" data-color="#ef4444" class="collage-text-color-btn pixel-box-sm w-6 h-6 bg-[#ef4444]"></button>
+                        <button type="button" data-color="#f59e0b" class="collage-text-color-btn pixel-box-sm w-6 h-6 bg-[#f59e0b]"></button>
+                        <button type="button" data-color="#10b981" class="collage-text-color-btn pixel-box-sm w-6 h-6 bg-[#10b981]"></button>
+                        <button type="button" data-color="#3b82f6" class="collage-text-color-btn pixel-box-sm w-6 h-6 bg-[#3b82f6]"></button>
+                        <button type="button" data-color="#8b5cf6" class="collage-text-color-btn pixel-box-sm w-6 h-6 bg-[#8b5cf6]"></button>
+                    </div>
+                </div>
+
+                <!-- Paper Theme -->
+                <div>
+                    <p class="text-xs font-bold text-[#fbf236] mb-2">สีกระดาษ / รูปพื้นหลัง</p>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button data-paper="#f3efe6" class="paper-btn pixel-box-sm w-7 h-7 bg-[#f3efe6]"></button>
+                        <button data-paper="#fff5f7" class="paper-btn pixel-box-sm w-7 h-7 bg-[#fff5f7]"></button>
+                        <button data-paper="#f0f9ff" class="paper-btn pixel-box-sm w-7 h-7 bg-[#f0f9ff]"></button>
+                        <button data-paper="#f4f4f5" class="paper-btn pixel-box-sm w-7 h-7 bg-[#f4f4f5]"></button>
+                        <button data-paper="#18181b" class="paper-btn pixel-box-sm w-7 h-7 bg-[#18181b]"></button>
+                        <input id="collagePaperPicker" type="color" value="#f3efe6" class="pixel-box-sm w-8 h-8 cursor-pointer bg-transparent" title="เลือกสีพื้นหลังเอง">
+                        <label class="pixel-btn px-2.5 py-1.5 bg-[#5b6ee1] text-white text-[11px] font-bold cursor-pointer">
+                            <i class="fa-regular fa-image mr-1"></i>รูปพื้นหลัง
+                            <input id="collageBgUpload" type="file" accept="image/*" class="hidden">
+                        </label>
+                    </div>
+                </div>
+
+                <button id="btnDownloadCollage" class="pixel-btn w-full py-3 bg-[#fbf236] text-black text-sm font-bold flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-download"></i> บันทึก Collage Book (PNG)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. STATE & FILTERS ---
+        const FILTERS = [
+            { id: 'normal', name: 'ต้นฉบับ', css: 'none' },
+            { id: 'rosy', name: 'Rosy', css: 'contrast(1.05) saturate(1.2) brightness(1.06) hue-rotate(-6deg)' },
+            { id: 'sweet', name: 'Sweet', css: 'brightness(1.1) saturate(1.15) contrast(0.95) sepia(0.1)' },
+            { id: 'vintage', name: 'Vintage', css: 'sepia(0.35) contrast(1.08) brightness(0.98) saturate(0.85)' },
+            { id: 'film', name: 'Film', css: 'contrast(1.12) saturate(0.9) sepia(0.18) brightness(1.02)' },
+            { id: 'warm', name: 'Warm', css: 'sepia(0.22) saturate(1.25) brightness(1.04)' },
+            { id: 'cool', name: 'Cool', css: 'saturate(0.95) brightness(1.03) hue-rotate(12deg) contrast(1.05)' },
+            { id: 'bw', name: 'B&W', css: 'grayscale(1) contrast(1.2)' },
+            { id: 'noir', name: 'Noir', css: 'grayscale(1) contrast(1.45) brightness(0.92)' },
+            { id: 'cyber', name: 'Cyber', css: 'contrast(1.2) saturate(1.5) hue-rotate(-15deg)' },
+            { id: 'peach', name: 'Peach', css: 'brightness(1.08) sepia(0.15) saturate(1.25) hue-rotate(-10deg)' },
+            { id: 'fresh', name: 'Fresh', css: 'brightness(1.06) contrast(1.06) saturate(1.18)' }
+        ];
+
+        const state = {
+            mode: 'single', // 'single' | 'multi'
+            layout: '1x4',
+            stream: null,
+            facingMode: 'user',
+            mirrored: true,
+            timerSeconds: 0,
+            isCountingDown: false,
+            soundEnabled: true,
+            handGestureEnabled: false,
+            handCooldown: false,
+            activeFilter: 'normal',
+            adjustments: { brightness: 100, contrast: 100, saturate: 100, vignette: 0 },
+            uploadedImg: null,
+            gallery: [],
+            activeModalIdx: 0,
+            boothPhotos: [],
+            boothBgColor: '#ffffff',
+            boothBgImg: null,
+            boothText: 'MPS Photo Story',
+            boothTextFont: 'Prompt',
+            boothTextColor: '#3f3f46',
+            boothTextSize: 26,
+            boothShowDate: true
+        };
+
+        const collageState = {
+            template: 'film4',
+            paperColor: '#f3efe6',
+            bgImg: null,
+            orientation: 'portrait', // 'portrait' | 'landscape'
+            margin: 0,
+            title: 'My Cute Story ♡',
+            titleFont: 'Prompt',
+            titleColor: '#3f3f46',
+            titleSize: 44,
+            activeSlot: 0,
+            slots: [],
+            captureTargetSlot: null
+        };
+
+        function getCollageSlotRects(tpl) {
+            if (tpl === 'film4') {
+                return [
+                    { x: 250, y: 200, w: 400, h: 225, r: 0 },
+                    { x: 250, y: 455, w: 400, h: 225, r: 0 },
+                    { x: 250, y: 710, w: 400, h: 225, r: 0 },
+                    { x: 250, y: 965, w: 400, h: 225, r: 0 }
+                ];
+            } else if (tpl === 'calendar') {
+                return [
+                    { x: 95, y: 260, w: 390, h: 520, r: -0.04 }
+                ];
+            } else if (tpl === 'magazine') {
+                return [
+                    { x: 110, y: 200, w: 680, h: 920, r: 0 }
+                ];
+            } else if (tpl === 'polaroidBig') {
+                return [
+                    { x: 130, y: 240, w: 640, h: 640, r: 0 }
+                ];
+            } else if (tpl === 'polaroid3') {
+                return [
+                    { x: 100, y: 220, w: 340, h: 360, r: -0.06 },
+                    { x: 460, y: 310, w: 340, h: 360, r: 0.05 },
+                    { x: 260, y: 720, w: 380, h: 380, r: -0.02 }
+                ];
+            } else if (tpl === 'strip3') {
+                return [
+                    { x: 220, y: 210, w: 460, h: 290, r: 0 },
+                    { x: 220, y: 530, w: 460, h: 290, r: 0 },
+                    { x: 220, y: 850, w: 460, h: 290, r: 0 }
+                ];
+            } else if (tpl === 'strip4') {
+                return [
+                    { x: 240, y: 195, w: 420, h: 220, r: 0 },
+                    { x: 240, y: 440, w: 420, h: 220, r: 0 },
+                    { x: 240, y: 685, w: 420, h: 220, r: 0 },
+                    { x: 240, y: 930, w: 420, h: 220, r: 0 }
+                ];
+            } else if (tpl === 'polaroidTape') {
+                return [
+                    { x: 145, y: 250, w: 610, h: 610, r: -0.03 }
+                ];
+            } else if (tpl === 'mix5') {
+                return [
+                    { x: 65, y: 260, w: 360, h: 640, r: -0.015 },
+                    { x: 455, y: 260, w: 185, h: 305, r: 0 },
+                    { x: 655, y: 260, w: 185, h: 305, r: 0 },
+                    { x: 455, y: 595, w: 185, h: 305, r: 0 },
+                    { x: 655, y: 595, w: 185, h: 305, r: 0 }
+                ];
+            } else if (tpl === 'ticket') {
+                return [
+                    { x: 145, y: 310, w: 610, h: 420, r: 0 }
+                ];
+            } else if (tpl === 'bowPearl3') {
+                return [
+                    { x: 95, y: 260, w: 330, h: 360, r: -0.06 },
+                    { x: 470, y: 340, w: 330, h: 360, r: 0.06 },
+                    { x: 280, y: 760, w: 340, h: 360, r: -0.02 }
+                ];
+            } else if (tpl === 'receipt') {
+                return [
+                    { x: 215, y: 300, w: 470, h: 390, r: 0 }
+                ];
+            } else { // grid4
+                return [
+                    { x: 80, y: 240, w: 350, h: 440, r: 0 },
+                    { x: 470, y: 240, w: 350, h: 440, r: 0 },
+                    { x: 80, y: 720, w: 350, h: 440, r: 0 },
+                    { x: 470, y: 720, w: 350, h: 440, r: 0 }
+                ];
+            }
+        }
+
+        async function drawCollageCanvas() {
+            const ctx = collageCanvas.getContext('2d');
+            const { W, H, baseW, baseH, scale, offsetX, offsetY } = getCollageLayoutTransform();
+            collageCanvas.width = W;
+            collageCanvas.height = H;
+
+            // Paper Background (Full canvas)
+            ctx.fillStyle = collageState.paperColor;
+            ctx.fillRect(0, 0, W, H);
+            if (collageState.bgImg) {
+                drawImageCover(ctx, collageState.bgImg, 0, 0, W, H);
+            }
+
+            // Apply Orientation & Margin Transform
+            ctx.save();
+            ctx.translate(offsetX, offsetY);
+            ctx.scale(scale, scale);
+
+            // Title
+            ctx.save();
+            ctx.font = `700 ${collageState.titleSize}px "${collageState.titleFont}", Prompt, sans-serif`;
+            ctx.fillStyle = collageState.titleColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(collageState.title || '', baseW / 2, 110);
+            ctx.restore();
+
+            const tpl = collageState.template;
+            const rects = getCollageSlotRects(tpl);
+
+            // Ticket Card Background
+            if (tpl === 'ticket') {
+                ctx.save();
+                ctx.shadowColor = 'rgba(0,0,0,0.12)';
+                ctx.shadowBlur = 24;
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.roundRect(110, 275, 680, 770, 20);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = collageState.paperColor;
+                ctx.beginPath(); ctx.arc(110, 780, 26, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(790, 780, 26, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#3f3f46';
+                ctx.font = '700 44px Inter, sans-serif';
+                ctx.textAlign = 'left';
+                ctx.fillText('ADMIT TWO', 150, 845);
+                ctx.font = '500 18px Inter, sans-serif';
+                ctx.fillStyle = '#71717a';
+                ctx.fillText('ROW A   SEAT 1-2   MPS CINEMA', 150, 885);
+                ctx.fillStyle = '#18181b';
+                for (let bx = 430; bx < 730; bx += 8) {
+                    ctx.fillRect(bx, 930, (bx % 3 === 0 ? 5 : 2), 68);
+                }
+                ctx.restore();
+            }
+
+            // Receipt Card Background
+            if (tpl === 'receipt') {
+                ctx.save();
+                ctx.shadowColor = 'rgba(0,0,0,0.12)';
+                ctx.shadowBlur = 22;
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(180, 210, 540, 910);
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#27272a';
+                ctx.font = '700 26px Inter, monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('POSY MART', baseW / 2, 260);
+                ctx.textAlign = 'left';
+                ctx.font = '500 20px Prompt, sans-serif';
+                ctx.fillStyle = '#52525b';
+                const lines = [
+                    ['กอด', '∞'],
+                    ['คิดถึง', 'x 365'],
+                    ['อยู่ด้วยกัน', 'x 1,000'],
+                    ['ความสุข', 'FREE']
+                ];
+                lines.forEach((ln, idx) => {
+                    const ly = 755 + idx * 44;
+                    ctx.fillText(ln[0], 220, ly);
+                    ctx.textAlign = 'right';
+                    ctx.fillText(ln[1], 680, ly);
+                    ctx.textAlign = 'left';
+                });
+                ctx.strokeStyle = '#d4d4d8';
+                ctx.setLineDash([6, 6]);
+                ctx.beginPath(); ctx.moveTo(220, 930); ctx.lineTo(680, 930); ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.fillStyle = '#18181b';
+                for (let bx = 260; bx < 640; bx += 8) {
+                    ctx.fillRect(bx, 975, (bx % 3 === 0 ? 5 : 2), 75);
+                }
+                ctx.restore();
+            }
+
+            // Film Strip Frame Background
+            if (tpl === 'film4') {
+                ctx.save();
+                ctx.fillStyle = '#18181b';
+                ctx.fillRect(205, 175, 490, 1040);
+                ctx.fillStyle = '#f4f4f5';
+                for (let sy = 195; sy < 1200; sy += 48) {
+                    ctx.fillRect(220, sy, 18, 28);
+                    ctx.fillRect(662, sy, 18, 28);
+                }
+                ctx.restore();
+            }
+
+            // Draw All Photo Slots
+            for (let i = 0; i < rects.length; i++) {
+                const rc = rects[i];
+                const cx = rc.x + rc.w / 2;
+                const cy = rc.y + rc.h / 2;
+
+                ctx.save();
+                ctx.translate(cx, cy);
+                if (rc.r) ctx.rotate(rc.r);
+
+                if (tpl === 'polaroidBig' || tpl === 'polaroid3' || tpl === 'calendar' || tpl === 'bowPearl3') {
+                    ctx.shadowColor = 'rgba(0,0,0,0.12)';
+                    ctx.shadowBlur = 20;
+                    ctx.fillStyle = '#ffffff';
+                    const bPad = tpl === 'polaroidBig' ? 28 : 18;
+                    const bottomExtra = tpl === 'polaroidBig' ? 140 : 52;
+                    ctx.fillRect(-rc.w / 2 - bPad, -rc.h / 2 - bPad, rc.w + bPad * 2, rc.h + bPad + bottomExtra);
+                    ctx.shadowBlur = 0;
+                } else if (tpl === 'strip3' || tpl === 'strip4' || tpl === 'polaroidTape' || tpl === 'mix5') {
+                    ctx.shadowColor = 'rgba(0,0,0,0.1)';
+                    ctx.shadowBlur = 16;
+                    ctx.fillStyle = '#ffffff';
+                    const bPad = 14;
+                    ctx.fillRect(-rc.w / 2 - bPad, -rc.h / 2 - bPad, rc.w + bPad * 2, rc.h + bPad * 2);
+                    ctx.shadowBlur = 0;
+                }
+
+                const slotSrc = collageState.slots[i];
+                if (slotSrc) {
+                    const img = new Image();
+                    img.src = slotSrc;
+                    if (img.complete && img.naturalWidth > 0) {
+                        drawImageCover(ctx, img, -rc.w / 2, -rc.h / 2, rc.w, rc.h);
+                    } else {
+                        ctx.fillStyle = '#e4e4e7';
+                        ctx.fillRect(-rc.w / 2, -rc.h / 2, rc.w, rc.h);
+                    }
+                } else {
+                    ctx.fillStyle = '#e4e4e7';
+                    ctx.fillRect(-rc.w / 2, -rc.h / 2, rc.w, rc.h);
+                    ctx.fillStyle = '#a1a1aa';
+                    ctx.font = '600 28px Prompt, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(`รูปที่ ${i + 1}`, 0, 0);
+                }
+
+                if (i === collageState.activeSlot) {
+                    ctx.strokeStyle = '#fbf236';
+                    ctx.lineWidth = 8;
+                    ctx.setLineDash([12, 8]);
+                    ctx.strokeRect(-rc.w / 2, -rc.h / 2, rc.w, rc.h);
+                    ctx.setLineDash([]);
+                }
+
+                if (tpl === 'polaroidTape' || tpl === 'mix5') {
+                    ctx.fillStyle = i % 2 === 0 ? 'rgba(249, 168, 212, 0.72)' : 'rgba(254, 240, 138, 0.72)';
+                    const tapeW = tpl === 'polaroidTape' ? 160 : (i === 0 ? 130 : 80);
+                    const tapeH = tpl === 'polaroidTape' ? 36 : 24;
+                    ctx.fillRect(-tapeW / 2, -rc.h / 2 - (tpl === 'polaroidTape' ? 38 : 22), tapeW, tapeH);
+                }
+
+                if (tpl === 'bowPearl3') {
+                    ctx.fillStyle = '#f472b6';
+                    ctx.beginPath(); ctx.ellipse(-20, -rc.h / 2 - 18, 22, 12, -0.3, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.ellipse(20, -rc.h / 2 - 18, 22, 12, 0.3, 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = '#ec4899';
+                    ctx.beginPath(); ctx.arc(0, -rc.h / 2 - 18, 9, 0, Math.PI * 2); ctx.fill();
+                }
+
+                ctx.restore();
+            }
+
+            if (tpl === 'bowPearl3') {
+                ctx.save();
+                ctx.fillStyle = '#ffffff';
+                ctx.shadowColor = 'rgba(0,0,0,0.18)';
+                ctx.shadowBlur = 4;
+                for (let t = 0; t <= 1; t += 0.055) {
+                    const px = 260 + t * 380;
+                    const py = 250 + Math.sin(t * Math.PI) * 140;
+                    ctx.beginPath();
+                    ctx.arc(px, py, 9, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            if (tpl === 'magazine') {
+                ctx.save();
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '700 130px Inter, serif';
+                ctx.textAlign = 'center';
+                ctx.shadowColor = 'rgba(0,0,0,0.3)';
+                ctx.shadowBlur = 12;
+                ctx.fillText('POSY', baseW / 2, 340);
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(620, 990, 140, 100);
+                ctx.fillStyle = '#18181b';
+                for (let bx = 632; bx < 748; bx += 7) {
+                    ctx.fillRect(bx, 1004, (bx % 3 === 0 ? 4 : 2), 62);
+                }
+                ctx.font = '600 12px Inter, sans-serif';
+                ctx.fillText('MPS EDITION', 690, 1082);
+                ctx.restore();
+            }
+
+            // Bottom Credit
+            ctx.save();
+            ctx.font = '600 22px Prompt, sans-serif';
+            ctx.fillStyle = collageState.paperColor === '#18181b' ? 'rgba(255,255,255,0.75)' : 'rgba(63,63,70,0.75)';
+            ctx.textAlign = 'center';
+            const today = new Date().toLocaleDateString('th-TH');
+            ctx.fillText(`MPS Photo Story • ${today}`, baseW / 2, baseH - 55);
+            ctx.restore();
+
+            ctx.restore();
+        }
+
+        const collageBgUpload = document.getElementById('collageBgUpload');
+        if (collageBgUpload) {
+            collageBgUpload.addEventListener('change', e => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = ev => {
+                    const im = new Image();
+                    im.onload = () => {
+                        collageState.bgImg = im;
+                        drawCollageCanvas();
+                        showToast('เปลี่ยนรูปพื้นหลัง Collage เรียบร้อยแล้ว');
+                    };
+                    im.src = ev.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // Paper Orientation & Margin Controls
+        const btnOrientPortrait = document.getElementById('btnOrientPortrait');
+        const btnOrientLandscape = document.getElementById('btnOrientLandscape');
+        if (btnOrientPortrait && btnOrientLandscape) {
+            btnOrientPortrait.addEventListener('click', () => {
+                collageState.orientation = 'portrait';
+                btnOrientPortrait.className = 'pixel-btn flex-1 py-1.5 bg-[#fbf236] text-black text-[11px] font-bold';
+                btnOrientLandscape.className = 'pixel-btn flex-1 py-1.5 bg-[#5b6ee1] text-white text-[11px] font-bold';
+                drawCollageCanvas();
+            });
+            btnOrientLandscape.addEventListener('click', () => {
+                collageState.orientation = 'landscape';
+                btnOrientLandscape.className = 'pixel-btn flex-1 py-1.5 bg-[#fbf236] text-black text-[11px] font-bold';
+                btnOrientPortrait.className = 'pixel-btn flex-1 py-1.5 bg-[#5b6ee1] text-white text-[11px] font-bold';
+                drawCollageCanvas();
+            });
+        }
+        const collageMarginRange = document.getElementById('collageMarginRange');
+        const valCollageMargin = document.getElementById('valCollageMargin');
+        if (collageMarginRange && valCollageMargin) {
+            collageMarginRange.addEventListener('input', e => {
+                collageState.margin = Number(e.target.value);
+                valCollageMargin.textContent = `${collageState.margin}px`;
+                drawCollageCanvas();
+            });
+        }
+
+        document.getElementById('collageTitleInput').addEventListener('input', e => {
+            collageState.title = e.target.value;
+            drawCollageCanvas();
+        });
+
+        // --- 2. DOM ELEMENTS & HELPERS ---
+        const cameraVideo = document.getElementById('cameraVideo');
+        const uploadedPreviewImg = document.getElementById('uploadedPreviewImg');
+        const cameraError = document.getElementById('cameraError');
+        const cameraErrorMsg = document.getElementById('cameraErrorMsg');
+        const flashOverlay = document.getElementById('flashOverlay');
+        const countdownOverlay = document.getElementById('countdownOverlay');
+        const countdownNumber = document.getElementById('countdownNumber');
+        const countdownSub = document.getElementById('countdownSub');
+        const toastEl = document.getElementById('toast');
+        const toastText = document.getElementById('toastText');
+        const filterStrip = document.getElementById('filterStrip');
+        const galleryCounterBadge = document.getElementById('galleryCounterBadge');
+        const galleryThumb = document.getElementById('galleryThumb');
+        const galleryIcon = document.getElementById('galleryIcon');
+        const multiFrameIndicator = document.getElementById('multiFrameIndicator');
+        const multiFrameStatusText = document.getElementById('multiFrameStatusText');
+        const layoutSelector = document.getElementById('layoutSelector');
+        const adjustPanel = document.getElementById('adjustPanel');
+
+        const photoModal = document.getElementById('photoModal');
+        const modalPhotoImg = document.getElementById('modalPhotoImg');
+        const modalThumbStrip = document.getElementById('modalThumbStrip');
+
+        const boothModal = document.getElementById('boothModal');
+        const boothCanvas = document.getElementById('boothCanvas');
+
+        const collageModal = document.getElementById('collageModal');
+        const collageCanvas = document.getElementById('collageCanvas');
+        const activeSlotLabel = document.getElementById('activeSlotLabel');
+        const collageSlotButtons = document.getElementById('collageSlotButtons');
+        const collageGalleryPicker = document.getElementById('collageGalleryPicker');
+
+        let toastTimer = null;
+        function showToast(msg, isError = false) {
+            if (!toastEl || !toastText) return;
+            toastText.textContent = msg;
+            toastEl.className = `pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 ${isError ? 'bg-[#ac3232] text-white' : 'bg-[#1a1c23] text-[#fbf236]'} border-4 border-black shadow-[4px_4px_0_#000] text-xs font-bold opacity-100 transition-opacity duration-200 whitespace-nowrap max-w-[90vw] truncate`;
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toastEl.classList.replace('opacity-100', 'opacity-0');
+            }, 2400);
+        }
+
+        function drawImageCover(ctx, img, x, y, w, h) {
+            const imgRatio = (img.naturalWidth || img.width) / (img.naturalHeight || img.height);
+            const rectRatio = w / h;
+            let sx = 0, sy = 0, sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+            if (imgRatio > rectRatio) {
+                sw = sh * rectRatio;
+                sx = ((img.naturalWidth || img.width) - sw) / 2;
+            } else {
+                sh = sw / rectRatio;
+                sy = ((img.naturalHeight || img.height) - sh) / 2;
+            }
+            ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+        }
+
+        function saveCanvasAsPNG(canvas, filename, successMsg) {
+            try {
+                const downloadDataUrl = (url, isBlob = false) => {
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = filename;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    if (isBlob) setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    showToast(successMsg || 'บันทึกไฟล์ PNG เรียบร้อยแล้ว!');
+                };
+                if (typeof canvas.toBlob === 'function') {
+                    canvas.toBlob(blob => {
+                        if (!blob) {
+                            downloadDataUrl(canvas.toDataURL('image/png'));
+                            return;
+                        }
+                        downloadDataUrl(URL.createObjectURL(blob), true);
+                    }, 'image/png');
+                } else {
+                    downloadDataUrl(canvas.toDataURL('image/png'));
+                }
+            } catch (err) {
+                console.error('PNG export error:', err);
+                showToast('เกิดข้อผิดพลาดในการบันทึกภาพ', true);
+            }
+        }
+
+        function playShutterSound() {
+            if (!state.soundEnabled) return;
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                // 8-bit square wave chiptune shutter SFX
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(660, audioCtx.currentTime);
+                osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.04);
+                osc.frequency.exponentialRampToValueAtTime(220, audioCtx.currentTime + 0.12);
+                gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.14);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.14);
+            } catch (_) {}
+        }
+
+        function getCombinedFilterCSS() {
+            const f = FILTERS.find(item => item.id === state.activeFilter);
+            const base = f && f.css !== 'none' ? f.css + ' ' : '';
+            const a = state.adjustments;
+            return `${base}brightness(${a.brightness}%) contrast(${a.contrast}%) saturate(${a.saturate}%)`.trim();
+        }
+
+        function applyPreviewFilter() {
+            const css = getCombinedFilterCSS();
+            cameraVideo.style.filter = css;
+            uploadedPreviewImg.style.filter = css;
+        }
+
+        function renderFilterStrip() {
+            filterStrip.innerHTML = '';
+            FILTERS.forEach(f => {
+                const btn = document.createElement('button');
+                const active = state.activeFilter === f.id;
+                btn.className = `pixel-btn px-3 py-1.5 text-xs font-bold whitespace-nowrap ${active ? 'bg-[#fbf236] text-black' : 'bg-[#1a1c23] text-white hover:bg-[#5b6ee1]'}`;
+                btn.textContent = f.name;
+                btn.addEventListener('click', () => {
+                    state.activeFilter = f.id;
+                    applyPreviewFilter();
+                    renderFilterStrip();
+                });
+                filterStrip.appendChild(btn);
+            });
+        }
+
+        function updateGalleryUI() {
+            const count = state.gallery.length;
+            galleryCounterBadge.textContent = `${count}/10`;
+            if (count > 0) {
+                galleryThumb.src = state.gallery[0];
+                galleryThumb.classList.remove('hidden');
+                galleryIcon.classList.add('hidden');
+            } else {
+                galleryThumb.classList.add('hidden');
+                galleryIcon.classList.remove('hidden');
+            }
+        }
+
+        // --- 3. CAMERA CONTROL ---
+        async function startCamera() {
+            try {
+                if (state.stream) {
+                    state.stream.getTracks().forEach(track => track.stop());
+                    state.stream = null;
+                }
+                cameraError.classList.add('hidden');
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error('เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง');
+                }
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: state.facingMode },
+                    audio: false
+                });
+                state.stream = stream;
+                state.uploadedImg = null;
+                uploadedPreviewImg.classList.add('hidden');
+                cameraVideo.srcObject = stream;
+                cameraVideo.classList.remove('hidden');
+                cameraVideo.style.transform = state.mirrored ? 'scaleX(-1)' : 'scaleX(1)';
+                applyPreviewFilter();
+            } catch (err) {
+                console.error('Camera error:', err);
+                cameraVideo.classList.add('hidden');
+                cameraError.classList.remove('hidden');
+                if (cameraErrorMsg) {
+                    cameraErrorMsg.textContent = 'ไม่สามารถเปิดกล้องได้ กรุณาอนุญาตการใช้งานกล้อง หรืออัปโหลดรูปภาพจากเครื่องเพื่อแต่งฟิลเตอร์ได้เลย';
+                }
+            }
+        }
+
+        // --- 3.5 HAND GESTURE SHUTTER (MediaPipe Hands) ---
+        let handDetector = null;
+        let handCheckTimer = null;
+        let isProcessingHand = false;
+
+        function isHandTriggerGesture(lm) {
+            if (!lm || lm.length < 21) return false;
+            const indexUp = lm[8].y < lm[6].y;
+            const middleUp = lm[12].y < lm[10].y;
+            const ringUp = lm[16].y < lm[14].y;
+            const pinkyUp = lm[20].y < lm[18].y;
+
+            const isPeaceSign = indexUp && middleUp && !ringUp && !pinkyUp;
+            const isOpenPalm = indexUp && middleUp && ringUp && pinkyUp;
+            return isPeaceSign ? '✌️ ชู 2 นิ้ว' : (isOpenPalm ? '✋ แบมือ' : false);
+        }
+
+        async function initHandDetector() {
+            if (handDetector) return true;
+            if (typeof Hands === 'undefined') {
+                showToast('กำลังโหลดระบบตรวจจับมือ กรุณาลองใหม่อีกครั้ง', true);
+                return false;
+            }
+            handDetector = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+            handDetector.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 0,
+                minDetectionConfidence: 0.65,
+                minTrackingConfidence: 0.6
+            });
+            handDetector.onResults((results) => {
+                isProcessingHand = false;
+                const isAnyModalOpen = !photoModal.classList.contains('hidden') || !boothModal.classList.contains('hidden') || !collageModal.classList.contains('hidden');
+                if (!state.handGestureEnabled || state.isCountingDown || state.handCooldown || isAnyModalOpen) return;
+                if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                    const gestureName = isHandTriggerGesture(results.multiHandLandmarks[0]);
+                    if (gestureName) {
+                        state.handCooldown = true;
+                        showToast(`ตรวจพบ ${gestureName}! กำลังถ่ายรูป...`);
+                        triggerShutterWithTimer();
+                        setTimeout(() => { state.handCooldown = false; }, 3500);
+                    }
+                }
+            });
+            return true;
+        }
+
+        function startHandGestureLoop() {
+            if (handCheckTimer) clearInterval(handCheckTimer);
+            handCheckTimer = setInterval(async () => {
+                const isAnyModalOpen = !photoModal.classList.contains('hidden') || !boothModal.classList.contains('hidden') || !collageModal.classList.contains('hidden');
+                if (!state.handGestureEnabled || isProcessingHand || isAnyModalOpen) return;
+                if (!cameraVideo || cameraVideo.readyState < 2 || cameraVideo.classList.contains('hidden')) return;
+                isProcessingHand = true;
+                try {
+                    await handDetector.send({ image: cameraVideo });
+                } catch (_) {
+                    isProcessingHand = false;
+                }
+            }, 180);
+        }
+
+        function stopHandGestureLoop() {
+            if (handCheckTimer) {
+                clearInterval(handCheckTimer);
+                handCheckTimer = null;
+            }
+            isProcessingHand = false;
+        }
+
+        // --- 4. CAPTURE & MULTI-FRAME ---
+        function captureFrameDataURL(addWatermark = true) {
+            const canvas = document.createElement('canvas');
+            let src = null, sw = 1280, sh = 720, isVideo = false;
+            if (state.uploadedImg) {
+                src = state.uploadedImg;
+                sw = src.naturalWidth || src.width;
+                sh = src.naturalHeight || src.height;
+            } else if (cameraVideo.videoWidth > 0) {
+                src = cameraVideo;
+                sw = cameraVideo.videoWidth;
+                sh = cameraVideo.videoHeight;
+                isVideo = true;
+            } else {
+                return null;
+            }
+
+            canvas.width = sw;
+            canvas.height = sh;
+            const ctx = canvas.getContext('2d');
+            ctx.filter = getCombinedFilterCSS();
+
+            ctx.save();
+            if (isVideo && state.mirrored) {
+                ctx.translate(sw, 0);
+                ctx.scale(-1, 1);
+            }
+            ctx.drawImage(src, 0, 0, sw, sh);
+            ctx.restore();
+            ctx.filter = 'none';
+
+            if (state.adjustments.vignette > 0) {
+                const strength = state.adjustments.vignette / 100;
+                const grad = ctx.createRadialGradient(sw / 2, sh / 2, Math.min(sw, sh) * 0.3, sw / 2, sh / 2, Math.max(sw, sh) * 0.72);
+                grad.addColorStop(0, 'rgba(0,0,0,0)');
+                grad.addColorStop(1, `rgba(0,0,0,${strength})`);
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, sw, sh);
+            }
+
+            if (addWatermark) {
+                const fontSize = Math.max(18, Math.round(sw * 0.025));
+                ctx.font = `600 ${fontSize}px Prompt, sans-serif`;
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'bottom';
+                ctx.fillStyle = 'rgba(0,0,0,0.45)';
+                ctx.fillText('MPS Photo Story', sw - 22, sh - 18);
+                ctx.fillStyle = 'rgba(255,255,255,0.92)';
+                ctx.fillText('MPS Photo Story', sw - 24, sh - 20);
+            }
+            return canvas.toDataURL('image/png');
+        }
+
+        function triggerFlash() {
+            flashOverlay.classList.remove('flash-active');
+            void flashOverlay.offsetWidth;
+            flashOverlay.classList.add('flash-active');
+            playShutterSound();
+        }
+
+        function runCountdown(seconds, subText = '') {
+            return new Promise(resolve => {
+                if (seconds <= 0) {
+                    resolve();
+                    return;
+                }
+                state.isCountingDown = true;
+                countdownOverlay.classList.remove('hidden');
+                if (subText) {
+                    countdownSub.textContent = subText;
+                    countdownSub.classList.remove('hidden');
+                } else {
+                    countdownSub.classList.add('hidden');
+                }
+                let left = seconds;
+                countdownNumber.textContent = left;
+                const iv = setInterval(() => {
+                    left--;
+                    if (left <= 0) {
+                        clearInterval(iv);
+                        countdownOverlay.classList.add('hidden');
+                        state.isCountingDown = false;
+                        resolve();
+                    } else {
+                        countdownNumber.textContent = left;
+                        countdownNumber.classList.remove('countdown-pop');
+                        void countdownNumber.offsetWidth;
+                        countdownNumber.classList.add('countdown-pop');
+                    }
+                }, 1000);
+            });
+        }
+
+        async function captureSinglePhoto() {
+            await runCountdown(state.timerSeconds);
+            const dataUrl = captureFrameDataURL(true);
+            if (!dataUrl) {
+                showToast('กรุณาเปิดกล้องหรืออัปโหลดรูปภาพก่อนถ่าย', true);
+                return;
+            }
+            triggerFlash();
+            state.gallery.unshift(dataUrl);
+            updateGalleryUI();
+
+            if (collageState.captureTargetSlot !== null) {
+                collageState.slots[collageState.captureTargetSlot] = dataUrl;
+                collageState.activeSlot = collageState.captureTargetSlot;
+                collageState.captureTargetSlot = null;
+                openCollageModal();
+                showToast('วางรูปลงในช่องเรียบร้อยแล้ว!');
+                return;
+            }
+
+            if (state.gallery.length === 10) {
+                showToast('ถ่ายครบ 10 ภาพแล้ว! กำลังเปิดหน้า Templates');
+                setTimeout(() => openCollageModal(), 500);
+            } else {
+                showToast(`บันทึกภาพแล้ว (${state.gallery.length}/10)`);
+            }
+        }
+
+        async function captureMultiFrameSequence() {
+            const countMap = { '1x4': 4, '2x2': 4, '1x2': 2, '2x3': 6 };
+            const total = countMap[state.layout] || 4;
+            state.boothPhotos = [];
+            for (let i = 0; i < total; i++) {
+                await runCountdown(3, `เตรียมตัวช็อตที่ ${i + 1}/${total}`);
+                const url = captureFrameDataURL(false);
+                if (!url) {
+                    showToast('กรุณาเปิดกล้องหรืออัปโหลดรูปภาพก่อนถ่าย', true);
+                    return;
+                }
+                triggerFlash();
+                state.boothPhotos.push(url);
+                showToast(`ถ่ายแล้ว ${i + 1}/${total}`);
+            }
+            openBoothModal();
+        }
+
+        function triggerShutterWithTimer() {
+            if (state.isCountingDown) return;
+            if (state.mode === 'multi') {
+                captureMultiFrameSequence();
+            } else {
+                captureSinglePhoto();
+            }
+        }
+
+        function setAppMode(mode) {
+            state.mode = mode;
+            const singleBtn = document.getElementById('modeSingleBtn');
+            const multiBtn = document.getElementById('modeMultiBtn');
+            if (mode === 'multi') {
+                multiBtn.className = 'pixel-btn px-3.5 py-1.5 text-xs font-bold bg-[#fbf236] text-black';
+                singleBtn.className = 'pixel-btn px-3.5 py-1.5 text-xs font-bold bg-[#5b6ee1] text-white';
+                multiFrameIndicator.classList.remove('hidden');
+                layoutSelector.classList.remove('hidden');
+                multiFrameStatusText.textContent = `โหมดสติกเกอร์หลายเฟรม (${state.layout})`;
+            } else {
+                singleBtn.className = 'pixel-btn px-3.5 py-1.5 text-xs font-bold bg-[#fbf236] text-black';
+                multiBtn.className = 'pixel-btn px-3.5 py-1.5 text-xs font-bold bg-[#5b6ee1] text-white';
+                multiFrameIndicator.classList.add('hidden');
+                layoutSelector.classList.add('hidden');
+            }
+        }
+
+        // --- 5. PHOTO PREVIEW MODAL ---
+        function openPhotoModal(idx = 0) {
+            if (state.gallery.length === 0) {
+                showToast('ยังไม่มีรูปที่ถ่ายไว้');
+                return;
+            }
+            state.activeModalIdx = Math.max(0, Math.min(idx, state.gallery.length - 1));
+            modalPhotoImg.src = state.gallery[state.activeModalIdx];
+            modalThumbStrip.innerHTML = '';
+            state.gallery.forEach((src, i) => {
+                const img = document.createElement('img');
+                img.src = src;
+                img.className = `w-12 h-12 object-cover cursor-pointer border-3 shrink-0 ${i === state.activeModalIdx ? 'border-[#fbf236]' : 'border-black opacity-70'}`;
+                img.addEventListener('click', () => openPhotoModal(i));
+                modalThumbStrip.appendChild(img);
+            });
+            photoModal.classList.remove('hidden');
+        }
+
+        function downloadImagePNG() {
+            const src = state.gallery[state.activeModalIdx];
+            if (!src) return;
+            const img = new Image();
+            img.onload = () => {
+                const c = document.createElement('canvas');
+                c.width = img.naturalWidth;
+                c.height = img.naturalHeight;
+                c.getContext('2d').drawImage(img, 0, 0);
+                saveCanvasAsPNG(c, `MPS-Photo-${Date.now()}.png`, 'บันทึกไฟล์ PNG เรียบร้อยแล้ว!');
+            };
+            img.src = src;
+        }
+
+        // --- 6. MULTI-FRAME BOOTH STUDIO ---
+        function openBoothModal() {
+            boothModal.classList.remove('hidden');
+            drawBoothCanvas();
+        }
+
+        function drawBoothCanvas() {
+            const ctx = boothCanvas.getContext('2d');
+            const layout = state.layout;
+            const cols = layout === '1x4' || layout === '1x2' ? 1 : 2;
+            const rows = layout === '1x4' ? 4 : layout === '2x3' ? 3 : 2;
+            const pad = 28, gap = 20, cellW = 420, cellH = 315, footerH = 95;
+            const W = pad * 2 + cols * cellW + (cols - 1) * gap;
+            const H = pad * 2 + rows * cellH + (rows - 1) * gap + footerH;
+            boothCanvas.width = W;
+            boothCanvas.height = H;
+
+            ctx.fillStyle = state.boothBgColor;
+            ctx.fillRect(0, 0, W, H);
+            if (state.boothBgImg) {
+                drawImageCover(ctx, state.boothBgImg, 0, 0, W, H);
+            }
+
+            state.boothPhotos.forEach((src, i) => {
+                const r = Math.floor(i / cols);
+                const c = i % cols;
+                const x = pad + c * (cellW + gap);
+                const y = pad + r * (cellH + gap);
+                const img = new Image();
+                img.onload = () => {
+                    drawImageCover(ctx, img, x, y, cellW, cellH);
+                };
+                img.src = src;
+                if (img.complete && img.naturalWidth > 0) {
+                    drawImageCover(ctx, img, x, y, cellW, cellH);
+                }
+            });
+
+            if (state.boothShowDate) {
+                const today = new Date().toLocaleDateString('th-TH');
+                ctx.save();
+                ctx.font = '600 18px Prompt, sans-serif';
+                const tw = ctx.measureText(today).width;
+                ctx.fillStyle = 'rgba(0,0,0,0.45)';
+                ctx.beginPath();
+                ctx.roundRect(W - pad - tw - 24, pad + 8, tw + 18, 30, 10);
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(today, W - pad - 15, pad + 23);
+                ctx.restore();
+            }
+
+            ctx.save();
+            ctx.font = `700 ${state.boothTextSize}px "${state.boothTextFont}", Prompt, sans-serif`;
+            ctx.fillStyle = state.boothTextColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(state.boothText || 'MPS Photo Story', W / 2, H - footerH / 2);
+            ctx.restore();
+        }
+
+        // --- 7. COLLAGE BOOK HELPERS ---
+        function getCollageLayoutTransform() {
+            const baseW = 900, baseH = 1280;
+            const isLand = collageState.orientation === 'landscape';
+            const W = isLand ? 1280 : 900;
+            const H = isLand ? 900 : 1280;
+            const margin = collageState.margin || 0;
+            const availW = Math.max(100, W - margin * 2);
+            const availH = Math.max(100, H - margin * 2);
+            const scale = Math.min(availW / baseW, availH / baseH);
+            const offsetX = (W - baseW * scale) / 2;
+            const offsetY = (H - baseH * scale) / 2;
+            return { W, H, baseW, baseH, scale, offsetX, offsetY };
+        }
+
+        function renderCollageSlotControls() {
+            const slots = getCollageSlotRects(collageState.template);
+            if (collageState.activeSlot >= slots.length) collageState.activeSlot = 0;
+            activeSlotLabel.textContent = collageState.activeSlot + 1;
+
+            collageSlotButtons.innerHTML = '';
+            slots.forEach((_, i) => {
+                const btn = document.createElement('button');
+                const active = i === collageState.activeSlot;
+                btn.className = `pixel-btn px-2.5 py-1 text-[11px] font-bold ${active ? 'bg-[#fbf236] text-black' : 'bg-[#1a1c23] text-white'}`;
+                btn.textContent = `รูป ${i + 1}`;
+                btn.addEventListener('click', () => {
+                    collageState.activeSlot = i;
+                    renderCollageSlotControls();
+                    drawCollageCanvas();
+                });
+                collageSlotButtons.appendChild(btn);
+            });
+
+            collageGalleryPicker.innerHTML = '';
+            if (state.gallery.length === 0) {
+                collageGalleryPicker.innerHTML = '<span class="text-[11px] text-zinc-400">ยังไม่มีรูปที่ถ่ายไว้ — กดอัปโหลดหรือกลับไปถ่ายรูปได้เลย</span>';
+            } else {
+                state.gallery.forEach(src => {
+                    const img = document.createElement('img');
+                    img.src = src;
+                    img.className = 'w-12 h-12 object-cover cursor-pointer border-3 border-black hover:border-[#fbf236] shrink-0';
+                    img.addEventListener('click', () => {
+                        collageState.slots[collageState.activeSlot] = src;
+                        const im = new Image();
+                        im.onload = () => drawCollageCanvas();
+                        im.src = src;
+                    });
+                    collageGalleryPicker.appendChild(img);
+                });
+            }
+        }
+
+        function openCollageModal() {
+            collageModal.classList.remove('hidden');
+            renderCollageSlotControls();
+            drawCollageCanvas();
+        }
+
+        function exportCollagePNG() {
+            try {
+                const prevSlot = collageState.activeSlot;
+                collageState.activeSlot = -1;
+                drawCollageCanvas();
+                saveCanvasAsPNG(collageCanvas, `MPS-CollageBook-${Date.now()}.png`, 'บันทึก Collage Book (PNG) เรียบร้อยแล้ว!');
+                setTimeout(() => {
+                    collageState.activeSlot = prevSlot;
+                    drawCollageCanvas();
+                }, 150);
+            } catch (err) {
+                console.error('Export collage error:', err);
+                showToast('ไม่สามารถบันทึกภาพได้ กรุณาลองใหม่อีกครั้ง', true);
+            }
+        }
+
+        // --- 8. EVENT LISTENERS ---
+        document.getElementById('btnShutter').addEventListener('click', triggerShutterWithTimer);
+        document.getElementById('btnRetryCamera').addEventListener('click', startCamera);
+        document.getElementById('btnSwitchCamera').addEventListener('click', () => {
+            state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+            startCamera();
+        });
+        document.getElementById('btnMirror').addEventListener('click', () => {
+            state.mirrored = !state.mirrored;
+            cameraVideo.style.transform = state.mirrored ? 'scaleX(-1)' : 'scaleX(1)';
+            showToast(state.mirrored ? 'เปิดกลับด้านกล้อง' : 'ปิดกลับด้านกล้อง');
+        });
+        document.getElementById('btnTimer').addEventListener('click', e => {
+            const steps = [0, 3, 5];
+            const next = steps[(steps.indexOf(state.timerSeconds) + 1) % steps.length];
+            state.timerSeconds = next;
+            e.currentTarget.innerHTML = next === 0 ? '<i class="fa-regular fa-clock"></i>' : `${next}s`;
+            showToast(next === 0 ? 'ปิดตัวตั้งเวลา' : `ตั้งเวลาถ่าย ${next} วินาที`);
+        });
+        document.getElementById('btnSound').addEventListener('click', e => {
+            state.soundEnabled = !state.soundEnabled;
+            e.currentTarget.innerHTML = state.soundEnabled ? '<i class="fa-solid fa-volume-high text-sm"></i>' : '<i class="fa-solid fa-volume-xmark text-sm text-[#ac3232]"></i>';
+        });
+        document.getElementById('btnHandGesture').addEventListener('click', async (e) => {
+            const btn = e.currentTarget;
+            const badge = document.getElementById('handGestureBadge');
+            if (!state.handGestureEnabled) {
+                showToast('กำลังเปิดโหมดคำสั่งจากมือ...');
+                const ok = await initHandDetector();
+                if (!ok) return;
+                state.handGestureEnabled = true;
+                btn.className = 'pixel-btn w-9 h-9 bg-[#fbf236] text-black flex items-center justify-center text-xs font-bold';
+                badge.classList.remove('hidden');
+                startHandGestureLoop();
+                showToast('เปิดโหมดมือแล้ว: ชู 2 นิ้ว ✌️ หรือแบมือ ✋');
+            } else {
+                state.handGestureEnabled = false;
+                btn.className = 'pixel-btn w-9 h-9 bg-[#5b6ee1] hover:bg-[#6e80f0] flex items-center justify-center text-xs text-white';
+                badge.classList.add('hidden');
+                stopHandGestureLoop();
+                showToast('ปิดโหมดคำสั่งจากมือแล้ว');
+            }
+        });
+        document.getElementById('btnAdjust').addEventListener('click', () => {
+            adjustPanel.classList.toggle('hidden');
+        });
+        document.getElementById('btnResetAdjust').addEventListener('click', () => {
+            state.adjustments = { brightness: 100, contrast: 100, saturate: 100, vignette: 0 };
+            ['Brightness', 'Contrast', 'Saturate', 'Vignette'].forEach(k => {
+                const key = k.toLowerCase();
+                document.getElementById(`adj${k}`).value = state.adjustments[key];
+                document.getElementById(`val${k}`).textContent = state.adjustments[key];
+            });
+            applyPreviewFilter();
+        });
+        ['Brightness', 'Contrast', 'Saturate', 'Vignette'].forEach(k => {
+            const key = k.toLowerCase();
+            document.getElementById(`adj${k}`).addEventListener('input', e => {
+                state.adjustments[key] = Number(e.target.value);
+                document.getElementById(`val${k}`).textContent = e.target.value;
+                applyPreviewFilter();
+            });
+        });
+
+        function handleFileUpload(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = ev => {
+                const img = new Image();
+                img.onload = () => {
+                    state.uploadedImg = img;
+                    uploadedPreviewImg.src = ev.target.result;
+                    uploadedPreviewImg.classList.remove('hidden');
+                    cameraVideo.classList.add('hidden');
+                    cameraError.classList.add('hidden');
+                    applyPreviewFilter();
+                    showToast('อัปโหลดรูปภาพเรียบร้อยแล้ว');
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+        document.getElementById('inputUploadMain').addEventListener('change', e => handleFileUpload(e.target.files?.[0]));
+        document.getElementById('inputUploadFallback').addEventListener('change', e => handleFileUpload(e.target.files?.[0]));
+
+        // Mode & Layout Buttons
+        document.getElementById('modeSingleBtn').addEventListener('click', () => setAppMode('single'));
+        document.getElementById('modeMultiBtn').addEventListener('click', () => setAppMode('multi'));
+        document.getElementById('modeCollageBtn').addEventListener('click', openCollageModal);
+        document.querySelectorAll('.layout-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.layout = btn.dataset.layout;
+                document.querySelectorAll('.layout-btn').forEach(b => b.className = 'layout-btn pixel-btn px-3 py-1.5 bg-[#5b6ee1] text-white text-xs font-bold');
+                btn.className = 'layout-btn pixel-btn px-3 py-1.5 bg-[#fbf236] text-black text-xs font-bold';
+                multiFrameStatusText.textContent = `โหมดสติกเกอร์หลายเฟรม (${state.layout})`;
+            });
+        });
+
+        // Photo Modal Events
+        document.getElementById('btnGallery').addEventListener('click', () => openPhotoModal(0));
+        document.getElementById('btnCloseModal').addEventListener('click', () => photoModal.classList.add('hidden'));
+        document.getElementById('btnDownloadPNG').addEventListener('click', downloadImagePNG);
+        document.getElementById('btnOpenCollageFromPhoto').addEventListener('click', () => {
+            photoModal.classList.add('hidden');
+            openCollageModal();
+        });
+        document.getElementById('btnDeletePhoto').addEventListener('click', () => {
+            if (state.gallery.length === 0) return;
+            state.gallery.splice(state.activeModalIdx, 1);
+            updateGalleryUI();
+            if (state.gallery.length === 0) {
+                photoModal.classList.add('hidden');
+            } else {
+                openPhotoModal(Math.min(state.activeModalIdx, state.gallery.length - 1));
+            }
+        });
+
+        // Booth Modal Events
+        document.getElementById('btnCloseBooth').addEventListener('click', () => boothModal.classList.add('hidden'));
+        document.getElementById('btnRetakeAllBooth').addEventListener('click', () => {
+            boothModal.classList.add('hidden');
+            setAppMode('multi');
+        });
+        document.getElementById('btnDownloadBooth').addEventListener('click', () => {
+            saveCanvasAsPNG(boothCanvas, `MPS-StickerBooth-${Date.now()}.png`, 'บันทึกสติกเกอร์ (PNG) เรียบร้อยแล้ว!');
+        });
+        document.querySelectorAll('.booth-bg-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.boothBgColor = btn.dataset.bg;
+                state.boothBgImg = null;
+                drawBoothCanvas();
+            });
+        });
+        document.getElementById('boothBgPicker').addEventListener('input', e => {
+            state.boothBgColor = e.target.value;
+            state.boothBgImg = null;
+            drawBoothCanvas();
+        });
+        document.getElementById('boothBgUpload').addEventListener('change', e => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = ev => {
+                const im = new Image();
+                im.onload = () => { state.boothBgImg = im; drawBoothCanvas(); };
+                im.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+        document.getElementById('boothTextInput').addEventListener('input', e => { state.boothText = e.target.value; drawBoothCanvas(); });
+        document.getElementById('boothFontSelect').addEventListener('change', e => { state.boothTextFont = e.target.value; drawBoothCanvas(); });
+        document.getElementById('boothTextColor').addEventListener('input', e => { state.boothTextColor = e.target.value; drawBoothCanvas(); });
+        document.querySelectorAll('.booth-text-color-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.boothTextColor = btn.dataset.color;
+                document.getElementById('boothTextColor').value = btn.dataset.color;
+                drawBoothCanvas();
+            });
+        });
+        document.getElementById('boothTextSize').addEventListener('input', e => { state.boothTextSize = Number(e.target.value); drawBoothCanvas(); });
+        document.getElementById('boothDateToggle').addEventListener('change', e => { state.boothShowDate = e.target.checked; drawBoothCanvas(); });
+
+        // Collage Modal Events
+        document.getElementById('btnCloseCollage').addEventListener('click', () => collageModal.classList.add('hidden'));
+        document.getElementById('btnClearCollage').addEventListener('click', () => {
+            collageState.slots = [];
+            drawCollageCanvas();
+            showToast('ล้างรูปในคอลลาจแล้ว');
+        });
+        document.getElementById('btnDownloadCollage').addEventListener('click', exportCollagePNG);
+        document.getElementById('btnDownloadCollageTop').addEventListener('click', exportCollagePNG);
+        document.querySelectorAll('.collage-tpl-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                collageState.template = btn.dataset.tpl;
+                document.querySelectorAll('.collage-tpl-btn').forEach(b => b.className = 'collage-tpl-btn pixel-btn px-2 py-2 bg-[#5b6ee1] text-white font-bold');
+                btn.className = 'collage-tpl-btn pixel-btn px-2 py-2 bg-[#fbf236] text-black font-bold';
+                renderCollageSlotControls();
+                drawCollageCanvas();
+            });
+        });
+        document.getElementById('btnCaptureToSlot').addEventListener('click', () => {
+            collageState.captureTargetSlot = collageState.activeSlot;
+            collageModal.classList.add('hidden');
+            setAppMode('single');
+            showToast(`กดชัตเตอร์เพื่อถ่ายลงช่องที่ ${collageState.activeSlot + 1}`);
+        });
+        document.getElementById('collageSlotUpload').addEventListener('change', e => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = ev => {
+                collageState.slots[collageState.activeSlot] = ev.target.result;
+                const im = new Image();
+                im.onload = () => drawCollageCanvas();
+                im.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+        document.querySelectorAll('.sym-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const input = document.getElementById('collageTitleInput');
+                input.value += btn.textContent;
+                collageState.title = input.value;
+                drawCollageCanvas();
+            });
+        });
+        document.getElementById('collageFontSelect').addEventListener('change', e => { collageState.titleFont = e.target.value; drawCollageCanvas(); });
+        document.getElementById('collageTitleColor').addEventListener('input', e => { collageState.titleColor = e.target.value; drawCollageCanvas(); });
+        document.querySelectorAll('.collage-text-color-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                collageState.titleColor = btn.dataset.color;
+                document.getElementById('collageTitleColor').value = btn.dataset.color;
+                drawCollageCanvas();
+            });
+        });
+        document.getElementById('collageTitleSize').addEventListener('input', e => { collageState.titleSize = Number(e.target.value); drawCollageCanvas(); });
+        document.querySelectorAll('.paper-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                collageState.paperColor = btn.dataset.paper;
+                collageState.bgImg = null;
+                drawCollageCanvas();
+            });
+        });
+        document.getElementById('collagePaperPicker').addEventListener('input', e => {
+            collageState.paperColor = e.target.value;
+            collageState.bgImg = null;
+            drawCollageCanvas();
+        });
+
+        collageCanvas.addEventListener('click', e => {
+            const rect = collageCanvas.getBoundingClientRect();
+            const scaleX = collageCanvas.width / rect.width;
+            const scaleY = collageCanvas.height / rect.height;
+            const rawX = (e.clientX - rect.left) * scaleX;
+            const rawY = (e.clientY - rect.top) * scaleY;
+            const { scale, offsetX, offsetY } = getCollageLayoutTransform();
+            const x = (rawX - offsetX) / scale;
+            const y = (rawY - offsetY) / scale;
+            const slots = getCollageSlotRects(collageState.template);
+            for (let i = 0; i < slots.length; i++) {
+                const s = slots[i];
+                if (x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h) {
+                    collageState.activeSlot = i;
+                    renderCollageSlotControls();
+                    drawCollageCanvas();
+                    break;
+                }
+            }
+        });
+
+        // --- 9. INITIALIZE APP ---
+        renderFilterStrip();
+        updateGalleryUI();
+        startCamera();
+    </script>
+</body>
+</html>
